@@ -117,6 +117,9 @@ wscript.exe launch.vbs "<profile-data-dir>" "<claude-config-dir>"
     ├── Launch-Claude.ps1     # resolves the MSIX exe, launches with --user-data-dir
     ├── launch.vbs            # runs the .ps1 hidden (no console flash)
     ├── TaskbarId.ps1         # per-profile taskbar identity (separate pins)
+    ├── Open-ClaudeLink.ps1   # claude:// link chooser: "which profile opens this link?"
+    ├── open-link.vbs         # runs the chooser hidden; registered as a claude:// handler
+    ├── profiles.json         # the profiles the chooser offers (written by Setup.ps1)
     ├── claude.ico            # icon extracted to a STABLE path (survives updates)
     ├── claude-Personal.ico   # same icon with a profile badge (one per isolated profile)
     └── claude-Personal-tray*.ico  # the app's tray glyph with the badge (dark + light taskbar)
@@ -177,6 +180,23 @@ To pin a profile, right-click its desktop shortcut and choose **Pin to taskbar**
 Clicking the pin starts that profile, or switches to it if it's already open.
 A profile started some other way (not through its shortcut or pin) groups with
 the regular Claude button again.
+
+### Open browser links in the right profile
+
+Buttons on claude.ai such as "Open in the desktop app" or a sign-in callback open
+`claude://` links. Windows hands those to the app without a profile, so they
+always land in the default profile. `Setup.ps1` registers a small chooser as
+another handler for `claude://` (skip it with `-NoLinkChooser`). Once you make it
+the default, every such link asks which profile should open it:
+
+- The profile you used last is preselected, so **Enter** is usually enough.
+  Number keys pick a profile directly, and **Esc** cancels.
+- If that profile is open, the link goes to its window; otherwise it starts.
+
+To turn it on, open **Settings → Apps → Default apps → Choose default apps by
+protocol**, find **CLAUDE**, and pick **Claude profile chooser**. Windows only
+lets you set this yourself; Claude's own handler stays as the alternative, and
+`Uninstall.ps1` removes the chooser again.
 
 ---
 
@@ -280,6 +300,8 @@ powershell -ExecutionPolicy Bypass -File scripts\Setup.ps1 -ReuseDefaultForWork
   login lại). Icon Personal mở cửa sổ mới để đăng nhập tài khoản còn lại.
 - Bấm lại icon → focus đúng cửa sổ của tài khoản đó (không mở trùng).
 - Mỗi profile có nút riêng trên taskbar: chuột phải vào icon → **Pin to taskbar**.
+- Link `claude://` từ trình duyệt: chọn **Claude profile chooser** cho CLAUDE trong
+  Settings → Default apps → by protocol, mỗi link sẽ hỏi mở bằng profile nào.
 
 Muốn tách riêng cả **bộ nhớ Claude Code / Cowork** cho từng profile (mặc định
 chỉ tách login, còn `~/.claude` thì dùng chung), trỏ `CLAUDE_CONFIG_DIR` qua

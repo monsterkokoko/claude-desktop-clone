@@ -44,4 +44,18 @@ foreach ($name in $Profile) {
     }
 }
 
+# Unregister the claude:// profile chooser (Setup.ps1's Register-ClaudeLinkHandler).
+# Only our own keys and our one RegisteredApplications value are touched; if it
+# was the default for claude://, Windows falls back to the app's own handler.
+$removed = $false
+foreach ($key in 'HKCU:\Software\Classes\ClaudeProfiles.Link', 'HKCU:\Software\ClaudeProfiles') {
+    if (Test-Path $key) { Remove-Item $key -Recurse -Force; $removed = $true }
+}
+$registered = 'HKCU:\Software\RegisteredApplications'
+if ((Test-Path $registered) -and $null -ne (Get-ItemProperty $registered -Name ClaudeProfiles -ErrorAction SilentlyContinue)) {
+    Remove-ItemProperty $registered -Name ClaudeProfiles
+    $removed = $true
+}
+if ($removed) { Write-Host "Removed the claude:// profile chooser." -ForegroundColor Yellow }
+
 Write-Host "Done."

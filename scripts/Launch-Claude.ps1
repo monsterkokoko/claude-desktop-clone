@@ -27,8 +27,15 @@ param(
     # Optional: give this instance its own Claude Code / Cowork config + memory
     # store by pointing CLAUDE_CONFIG_DIR at a dedicated directory. Useful to
     # keep a personal profile's memory separate from a work one.
-    [string]$ConfigDir
+    [string]$ConfigDir,
+
+    # Optional: a claude:// link for this instance to open (see
+    # Open-ClaudeLink.ps1). If the instance is already running, the app forwards
+    # it to the open window.
+    [string]$Url
 )
+
+if ($Url -and $Url -notmatch '^claude://[^\s"<>]*$') { $Url = $null }
 
 function Show-Error {
     param([string]$Message)
@@ -74,7 +81,9 @@ if ($ConfigDir) {
 }
 
 # Launch. Different --user-data-dir => separate singleton lock => parallel instance.
-Start-Process -FilePath $exe -ArgumentList "--user-data-dir=$ProfileDir"
+$launchArgs = @("--user-data-dir=$ProfileDir")
+if ($Url) { $launchArgs += $Url }
+Start-Process -FilePath $exe -ArgumentList $launchArgs
 
 # Give non-default profiles their own taskbar button, so each one can be
 # pinned separately (see TaskbarId.ps1). This process stays behind, hidden, as

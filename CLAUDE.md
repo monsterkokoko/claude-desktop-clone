@@ -95,6 +95,36 @@ collapses into one button and can't be pinned on its own.
 - All of this is additive. If `TaskbarId.ps1` is missing next to the launcher,
   the launcher behaves exactly as before.
 
+## claude:// link chooser (`Open-ClaudeLink.ps1`)
+
+Browser buttons open `claude://` links, which Windows hands to `Claude.exe`
+without `--user-data-dir`, so they always reach the default profile.
+
+- **Registration.** The app rewrites `HKCU\Software\Classes\claude` (Electron
+  `setAsDefaultProtocolClient`) on every start, so don't take that key over.
+  `Setup.ps1` (`Register-ClaudeLinkHandler`) adds its own ProgID
+  `ClaudeProfiles.Link` → `wscript open-link.vbs "%1"`, plus
+  `Software\ClaudeProfiles\Capabilities` and a `RegisteredApplications` value,
+  so the chooser shows up under Default apps by protocol. The user picks it as
+  the default for `claude:` there: that `UserChoice` is hash-protected, never
+  write it from a script. `Uninstall.ps1` removes exactly those keys.
+- **Never `New-Item -Force` an existing registry key**: it recreates the key
+  empty. On `RegisteredApplications` that would wipe every other app's entry.
+  Create a key only when `Test-Path` says it's missing.
+- **The link is untrusted input** that ends up on Claude's command line. Both
+  `open-link.vbs` and the scripts accept only `^claude://[^\s"<>]*$`.
+- **Choosing.** `profiles.json` (written by `Setup.ps1`) lists the profiles.
+  The one whose visible `Chrome_WidgetWin_1` window is highest in the Z-order
+  (EnumWindows order) is preselected. `Get-ClaudeInstancePids` treats
+  flagless processes as the default `%APPDATA%\Claude` profile.
+- **Hand-off.** `Launch-Claude.ps1 -Url` appends the link to the app's command
+  line. If the profile is running, Chromium's singleton forwards it to that
+  instance (`second-instance`) and the extra process exits.
+- **Hidden-start gotcha.** `open-link.vbs` starts PowerShell with SW_HIDE, and
+  Windows applies that to the process's first `ShowWindow` call: the form would
+  stay invisible. The script spends it on an explicit `ShowWindow(SW_HIDE)`
+  before `ShowDialog`.
+
 ## Layout
 
 ```
@@ -102,6 +132,8 @@ scripts/
   Launch-Claude.ps1   # resolve exe + Start-Process with --user-data-dir; optional -ConfigDir sets CLAUDE_CONFIG_DIR
   launch.vbs          # run the .ps1 hidden (no console window); finds the .ps1 next to itself; optional 2nd arg = config dir
   TaskbarId.ps1       # dot-sourced helper: per-profile AUMID on shortcuts + windows (separate taskbar pins)
+  Open-ClaudeLink.ps1 # claude:// handler: asks which profile opens the link, then calls Launch-Claude.ps1 -Url
+  open-link.vbs       # runs Open-ClaudeLink.ps1 hidden; this is what the claude:// ProgID points at
   Setup.ps1           # installer: copies scripts to %USERPROFILE%\ClaudeProfiles\bin, extracts a stable bin\claude.ico, makes profiles + desktop shortcuts (with per-profile AUMID + badge icon); -ConfigDir hashtable maps a profile to its own memory store
   Uninstall.ps1       # removes shortcuts (and optionally profile data)
   Build-Exe.ps1       # optional: wrap Launch-Claude.ps1 into an .exe via ps2exe
@@ -113,6 +145,10 @@ scripts/
   built-in cmdlets and `WScript.Shell` COM. The only optional external piece is
   `ps2exe` in `Build-Exe.ps1`.
 - Scripts must run **without admin rights**.
+- Windows PowerShell 5.1 reads a `.ps1` without a BOM as ANSI. A script with
+  non-ASCII **strings** (e.g. the Russian text in `Open-ClaudeLink.ps1`) must be
+  saved as **UTF-8 with BOM**, or its text turns into mojibake and the file may
+  not even parse.
 - Keep everything **idempotent**: re-running `Setup.ps1` should just refresh.
 - Resolve user paths via `$env:USERPROFILE`, `$env:APPDATA`, and
   `[Environment]::GetFolderPath('Desktop')` — never hard-code `C:\Users\<name>`.

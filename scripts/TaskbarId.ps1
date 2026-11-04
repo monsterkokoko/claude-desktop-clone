@@ -160,6 +160,15 @@ namespace ClaudeProfiles {
             } finally { Marshal.ReleaseComObject(ps); }
         }
 
+        [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+        public static bool IsVisible(IntPtr h) { return IsWindowVisible(h); }
+
+        public static int PidOf(IntPtr h) {
+            uint pid;
+            GetWindowThreadProcessId(h, out pid);
+            return (int)pid;
+        }
+
         public static string GetClass(IntPtr h) {
             var s = new System.Text.StringBuilder(256);
             GetClassName(h, s, s.Capacity);
@@ -243,17 +252,22 @@ function Get-ClaudePackageAppId {
 }
 
 # Main (browser) processes of the Claude instance started with $ProfileDir.
+# For the default %APPDATA%\Claude folder that includes the regular app, which
+# runs without a --user-data-dir flag.
 function Get-ClaudeInstancePids {
     param([string]$ProfileDir)
     $dir = $ProfileDir.TrimEnd('\')
+    $isDefault = $dir -ieq (Join-Path $env:APPDATA 'Claude')
     Get-CimInstance Win32_Process -Filter "Name='Claude.exe'" -ErrorAction SilentlyContinue |
         Where-Object {
             # Only the desktop app; Claude Code's CLI is also named claude.exe.
             if ($_.ExecutablePath -notmatch '\\WindowsApps\\Claude_[^\\]+\\app\\Claude\.exe$') { return $false }
             $cl = $_.CommandLine
             if (-not $cl -or $cl -match '--type=') { return $false }
-            $cl -match '--user-data-dir=(?:"([^"]+)"|(\S+))' -and
-                ($Matches[1] + $Matches[2]).TrimEnd('\') -ieq $dir
+            if ($cl -match '--user-data-dir=(?:"([^"]+)"|(\S+))') {
+                return ($Matches[1] + $Matches[2]).TrimEnd('\') -ieq $dir
+            }
+            $isDefault
         } |
         ForEach-Object { [int]$_.ProcessId }
 }

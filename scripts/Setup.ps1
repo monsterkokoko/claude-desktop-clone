@@ -39,6 +39,12 @@
     one gets the Claude icon with a coloured badge showing the profile's initial,
     so separately pinned taskbar buttons are easy to tell apart.
 
+.PARAMETER NoLinkChooser
+    Don't register the claude:// profile chooser. By default it is registered
+    as an available handler for claude:// links (it does nothing until you pick
+    it in Settings > Apps > Default apps > Choose default apps by protocol);
+    browser buttons then ask which profile should open the link.
+
 .EXAMPLE
     .\Setup.ps1
     # Creates "Claude (Work)" and "Claude (Personal)" on the Desktop.
@@ -56,12 +62,50 @@ param(
     [string]$InstallDir = (Join-Path $env:USERPROFILE 'ClaudeProfiles'),
     [switch]$ReuseDefaultForWork,
     [hashtable]$ConfigDir = @{},
-    [switch]$NoProfileBadge
+    [switch]$NoProfileBadge,
+    [switch]$NoLinkChooser
 )
 
 $ErrorActionPreference = 'Stop'
 $scriptRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 . (Join-Path $scriptRoot 'TaskbarId.ps1')
+
+# Registers open-link.vbs as a handler Windows can offer for claude:// links.
+# Claude rewrites HKCU\Software\Classes\claude on every start, so that key
+# can't be taken over. Instead this adds a separate ProgID plus "Capabilities"
+# so the chooser shows up in Default apps by protocol. Windows only lets the
+# user make it the default there; the choice is hash-protected from scripts.
+function Register-ClaudeLinkHandler {
+    param([string]$BinDir)
+    $wscript = Join-Path $env:WINDIR 'System32\wscript.exe'
+    $vbs = Join-Path $BinDir 'open-link.vbs'
+    # New-Item -Force on an existing registry key recreates it empty, which
+    # would wipe e.g. other apps' RegisteredApplications entries: only create
+    # keys that are missing.
+    function Initialize-Key([string]$Path) {
+        if (-not (Test-Path $Path)) { New-Item -Path $Path -Force | Out-Null }
+    }
+    $progId = 'HKCU:\Software\Classes\ClaudeProfiles.Link'
+    Initialize-Key "$progId\shell\open\command"
+    Initialize-Key "$progId\DefaultIcon"
+    Set-Item -Path $progId -Value 'Claude link (choose profile)'
+    Set-Item -Path "$progId\DefaultIcon" -Value "$(Join-Path $BinDir 'claude.ico'),0"
+    Set-Item -Path "$progId\shell\open\command" -Value ('"{0}" "{1}" "%1"' -f $wscript, $vbs)
+
+    $caps = 'HKCU:\Software\ClaudeProfiles\Capabilities'
+    Initialize-Key "$caps\URLAssociations"
+    Set-ItemProperty -Path $caps -Name ApplicationName -Value 'Claude profile chooser'
+    Set-ItemProperty -Path $caps -Name ApplicationDescription -Value 'Asks which Claude profile should open a claude:// link.'
+    Set-ItemProperty -Path "$caps\URLAssociations" -Name claude -Value 'ClaudeProfiles.Link'
+    Initialize-Key 'HKCU:\Software\RegisteredApplications'
+    Set-ItemProperty -Path 'HKCU:\Software\RegisteredApplications' -Name ClaudeProfiles -Value 'Software\ClaudeProfiles\Capabilities'
+}
+
+# profiles.json tells Open-ClaudeLink.ps1 which profiles to offer.
+function Write-ProfileList {
+    param([string]$Path, [object[]]$Profiles)
+    ConvertTo-Json -InputObject @($Profiles) -Depth 3 | Set-Content -Path $Path -Encoding UTF8
+}
 
 # Draws the profile's initial in a coloured badge on top of the Claude icon, so
 # separately pinned profiles can be told apart on the taskbar.
@@ -251,6 +295,8 @@ New-Item -ItemType Directory -Force -Path $binDir | Out-Null
 Copy-Item (Join-Path $scriptRoot 'Launch-Claude.ps1') $binDir -Force
 Copy-Item (Join-Path $scriptRoot 'launch.vbs') $binDir -Force
 Copy-Item (Join-Path $scriptRoot 'TaskbarId.ps1') $binDir -Force
+Copy-Item (Join-Path $scriptRoot 'Open-ClaudeLink.ps1') $binDir -Force
+Copy-Item (Join-Path $scriptRoot 'open-link.vbs') $binDir -Force
 $vbs = Join-Path $binDir 'launch.vbs'
 
 # --- Extract the Claude icon to a STABLE path (survives app updates) -------
@@ -272,6 +318,7 @@ $wsh = New-Object -ComObject WScript.Shell
 $packageAppId = Get-ClaudePackageAppId -Package $pkg
 $badgeColors = '#2AABEE', '#34A853', '#8E44AD', '#E53935', '#F9A825', '#00897B'
 $badgeIndex = 0
+$profileList = @()
 
 foreach ($name in $Profile) {
     if ($ReuseDefaultForWork -and $name -ieq 'Work') {
@@ -339,9 +386,27 @@ foreach ($name in $Profile) {
         }
     }
     Write-Host "  -> created shortcut: $lnkPath" -ForegroundColor Cyan
+
+    $profileList += [pscustomobject]@{
+        Name      = $name
+        DataDir   = $dataDir
+        ConfigDir = if ($ConfigDir.ContainsKey($name)) { $ConfigDir[$name] } else { $null }
+        Icon      = ($profileIcon -replace ',\d+$', '')
+    }
+}
+
+# --- claude:// link chooser ------------------------------------------------
+Write-ProfileList -Path (Join-Path $binDir 'profiles.json') -Profiles $profileList
+if (-not $NoLinkChooser) {
+    Register-ClaudeLinkHandler -BinDir $binDir
+    Write-Host "Registered the claude:// profile chooser." -ForegroundColor Green
 }
 
 Write-Host ""
 Write-Host "Done. Open each shortcut and sign in to the matching account." -ForegroundColor Green
 Write-Host "Tip: clicking a shortcut again just focuses that profile's window (single instance per profile)."
 Write-Host "Tip: right-click a shortcut > Pin to taskbar to give each profile its own taskbar button."
+if (-not $NoLinkChooser) {
+    Write-Host "Tip: to choose the profile for links from the browser, open Settings > Apps > Default apps >"
+    Write-Host "     Choose default apps by protocol, find CLAUDE and pick 'Claude profile chooser'."
+}
