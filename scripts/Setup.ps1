@@ -86,16 +86,25 @@ function Register-ClaudeLinkHandler {
         if (-not (Test-Path $Path)) { New-Item -Path $Path -Force | Out-Null }
     }
     $progId = 'HKCU:\Software\Classes\ClaudeProfiles.Link'
+    $icon = "$(Join-Path $BinDir 'claude.ico'),0"
     Initialize-Key "$progId\shell\open\command"
     Initialize-Key "$progId\DefaultIcon"
+    Initialize-Key "$progId\Application"
     Set-Item -Path $progId -Value 'Claude link (choose profile)'
-    Set-Item -Path "$progId\DefaultIcon" -Value "$(Join-Path $BinDir 'claude.ico'),0"
+    Set-Item -Path "$progId\DefaultIcon" -Value $icon
     Set-Item -Path "$progId\shell\open\command" -Value ('"{0}" "{1}" "%1"' -f $wscript, $vbs)
+    # Without these, Default apps names the handler after its exe ("Microsoft
+    # Windows Based Script Host") and shows wscript's icon.
+    Set-ItemProperty -Path "$progId\Application" -Name ApplicationName -Value 'Claude profile chooser'
+    Set-ItemProperty -Path "$progId\Application" -Name ApplicationIcon -Value $icon
+    Set-ItemProperty -Path "$progId\Application" -Name ApplicationDescription -Value 'Asks which Claude profile should open a claude:// link.'
+    Set-ItemProperty -Path "$progId\shell\open" -Name FriendlyAppName -Value 'Claude profile chooser'
 
     $caps = 'HKCU:\Software\ClaudeProfiles\Capabilities'
     Initialize-Key "$caps\URLAssociations"
     Set-ItemProperty -Path $caps -Name ApplicationName -Value 'Claude profile chooser'
     Set-ItemProperty -Path $caps -Name ApplicationDescription -Value 'Asks which Claude profile should open a claude:// link.'
+    Set-ItemProperty -Path $caps -Name ApplicationIcon -Value $icon
     Set-ItemProperty -Path "$caps\URLAssociations" -Name claude -Value 'ClaudeProfiles.Link'
     Initialize-Key 'HKCU:\Software\RegisteredApplications'
     Set-ItemProperty -Path 'HKCU:\Software\RegisteredApplications' -Name ClaudeProfiles -Value 'Software\ClaudeProfiles\Capabilities'
@@ -400,6 +409,11 @@ Write-ProfileList -Path (Join-Path $binDir 'profiles.json') -Profiles $profileLi
 if (-not $NoLinkChooser) {
     Register-ClaudeLinkHandler -BinDir $binDir
     Write-Host "Registered the claude:// profile chooser." -ForegroundColor Green
+    # Making it the default is the user's call (Windows protects that choice),
+    # so just open the page. IApplicationAssociationRegistrationUI would open
+    # the app's own page, but it hangs on Windows 10 instead of opening it.
+    Start-Process 'ms-settings:defaultapps'
+    Write-Host "  In the Settings page that opened: Choose default apps by protocol > CLAUDE > 'Claude profile chooser'." -ForegroundColor Cyan
 }
 
 Write-Host ""
@@ -407,6 +421,6 @@ Write-Host "Done. Open each shortcut and sign in to the matching account." -Fore
 Write-Host "Tip: clicking a shortcut again just focuses that profile's window (single instance per profile)."
 Write-Host "Tip: right-click a shortcut > Pin to taskbar to give each profile its own taskbar button."
 if (-not $NoLinkChooser) {
-    Write-Host "Tip: to choose the profile for links from the browser, open Settings > Apps > Default apps >"
-    Write-Host "     Choose default apps by protocol, find CLAUDE and pick 'Claude profile chooser'."
+    Write-Host "Tip: browser links pick their profile once 'Claude profile chooser' is the default for CLAUDE"
+    Write-Host "     (Settings > Apps > Default apps > Choose default apps by protocol). Windows only lets you set that yourself."
 }

@@ -108,6 +108,11 @@ without `--user-data-dir`, so they always reach the default profile.
   so the chooser shows up under Default apps by protocol. The user picks it as
   the default for `claude:` there: that `UserChoice` is hash-protected, never
   write it from a script. `Uninstall.ps1` removes exactly those keys.
+- The ProgID needs an `Application` subkey (`ApplicationName`,
+  `ApplicationIcon`). Without it, Default apps names the handler after its exe,
+  "Microsoft Windows Based Script Host". Setup then just opens
+  `ms-settings:defaultapps`: `IApplicationAssociationRegistrationUI` hangs on
+  Windows 10 instead of opening the app's page.
 - **Never `New-Item -Force` an existing registry key**: it recreates the key
   empty. On `RegisteredApplications` that would wipe every other app's entry.
   Create a key only when `Test-Path` says it's missing.
